@@ -77,6 +77,8 @@ namespace TarkovMonitor
         private readonly System.Timers.Timer scavCooldownTimer;
         private LocalizationService localizationService;
         private bool inRaid;
+        private Task matchFoundSound = Task.CompletedTask;
+        private readonly GoonsAlert goonsAlert;
         private bool gameWatcherStarted;
         private int trackerStatusTransitionDepth;
         private FormWindowState lastPublishedWindowState = FormWindowState.Normal;
@@ -116,8 +118,11 @@ namespace TarkovMonitor
             this.TopMost = Properties.Settings.Default.stayOnTop;
             inRaid = false;
 
-            // Singleton message log used to record and display messages for TarkovMonitor
             diagnostics = diagnosticsService ?? new DiagnosticsService();
+            goonsAlert = new GoonsAlert(ex => diagnostics.Capture(new DiagnosticContext(
+                "TM-AUDIO-002", "MatchFound", "Audio", "Playback", "Could not play the match sound."), ex));
+
+            // Singleton message log used to record and display messages for TarkovMonitor
             messageLog = new MessageLog(diagnostics);
             messageLog.AddMessage($"Tarkov Monitor v{System.Reflection.Assembly.GetExecutingAssembly().GetName().Version}");
 
@@ -191,6 +196,15 @@ namespace TarkovMonitor
             eft.MapLoading += Eft_MapLoading_NavigateToMap;
             eft.MatchingStarted += Eft_MatchingStarted;
             eft.MatchFound += Eft_MatchFound;
+            eft.MapLoaded += Eft_MapLoaded;
+            eft.MapLoading += goonsAlert.Cancel;
+            eft.MatchingAborted += goonsAlert.Cancel;
+            eft.RaidStarting += goonsAlert.Cancel;
+            eft.RaidStarted += goonsAlert.Cancel;
+            eft.RaidStopping += goonsAlert.Cancel;
+            eft.RaidExited += goonsAlert.Cancel;
+            eft.ProfileChanged += goonsAlert.Cancel;
+            eft.GameStopped += goonsAlert.Cancel;
             eft.PlayerPosition += Eft_PlayerPosition;
             eft.ProfileChanged += Eft_ProfileChanged;
             eft.ProfileReady += Eft_ProfileReady;
@@ -245,6 +259,10 @@ namespace TarkovMonitor
             };
 
             Properties.Settings.Default.PropertyChanged += (object? sender, PropertyChangedEventArgs e) => {
+                if (e.PropertyName == nameof(Properties.Settings.goonsAlert))
+                {
+                    goonsAlert.Cancel(sender, e);
+                }
                 if (e.PropertyName == "stayOnTop")
                 {
                     this.TopMost = Properties.Settings.Default.stayOnTop;
@@ -1405,12 +1423,38 @@ namespace TarkovMonitor
 
         private void Eft_MatchFound(object? sender, RaidInfoEventArgs e)
         {
-            if (Properties.Settings.Default.matchFoundAlert)
-            {
-                Sound.Play("match_found");
-            }
+            matchFoundSound = Properties.Settings.Default.matchFoundAlert
+                ? Sound.Play("match_found")
+                : Task.CompletedTask;
             var mapName = e.RaidInfo.Map?.name ?? localizationService.GetString("UnknownMap");
             messageLog.AddMessage(localizationService.GetString("MatchingCompleteOn", mapName, e.RaidInfo.QueueTime.ToString("0.##")));
+        }
+
+        // MapLoaded follows MatchFound and also covers online raids without a queue.
+        private async void Eft_MapLoaded(object? sender, RaidInfoEventArgs e)
+        {
+            if (!Properties.Settings.Default.goonsAlert || !e.IsFirstLiveLoad)
+            {
+                return;
+            }
+
+            var raidId = e.LoadedRaid.RaidId;
+            bool CanPlay() => !closing && !GameWatcher.ReadingPastLogs && Properties.Settings.Default.goonsAlert
+                && e.LoadedRaid.RaidId == raidId && IsCurrentProfile(e.Profile)
+                && TarkovDev.LastLoadedProfile is { } owner && ProfilesMatch(owner, e.Profile)
+                && GoonsAlert.ShouldPlay(e, TarkovDev.CurrentApiData, DateTimeOffset.UtcNow);
+
+            try
+            {
+                var precedingSound = !e.RaidInfo.Reconnected && e.RaidInfo.QueueTime > 0
+                    ? matchFoundSound : Task.CompletedTask;
+                await goonsAlert.PlayAfterMatchAsync(precedingSound, CanPlay, Sound.Play);
+            }
+            catch (Exception ex)
+            {
+                diagnostics.Capture(new DiagnosticContext("TM-AUDIO-001", "GoonsAlert", "Audio",
+                    "Playback", "Could not play the Goons alert."), ex);
+            }
         }
 
         private void Eft_MatchingStarted(object? sender, RaidInfoEventArgs e)

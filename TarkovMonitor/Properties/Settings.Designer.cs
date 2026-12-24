@@ -86,6 +86,18 @@ namespace TarkovMonitor.Properties {
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("False")]
+        public bool goonsAlert {
+            get {
+                return ((bool)(this["goonsAlert"]));
+            }
+            set {
+                this["goonsAlert"] = value;
+            }
+        }
+
+        [global::System.Configuration.UserScopedSettingAttribute()]
+        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
+        [global::System.Configuration.DefaultSettingValueAttribute("False")]
         public bool restartTaskAlert {
             get {
                 return ((bool)(this["restartTaskAlert"]));

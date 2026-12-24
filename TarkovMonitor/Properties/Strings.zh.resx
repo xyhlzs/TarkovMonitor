@@ -132,6 +132,12 @@
   <data name="MatchFoundAudioNotification" xml:space="preserve">
     <value>匹配成功提示音</value>
   </data>
+  <data name="GoonsAudioNotification" xml:space="preserve">
+    <value>Goons 进图提示音</value>
+  </data>
+  <data name="GoonsAudioDescription" xml:space="preserve">
+    <value>近期有本图目击报告时，语音提醒一次。破冰船除外。</value>
+  </data>
   <data name="RestartTasksAudioReminder" xml:space="preserve">
     <value>任务重启提醒</value>
   </data>

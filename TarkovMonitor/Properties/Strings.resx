@@ -132,6 +132,12 @@
   <data name="MatchFoundAudioNotification" xml:space="preserve">
     <value>Match found notification</value>
   </data>
+  <data name="GoonsAudioNotification" xml:space="preserve">
+    <value>Goons alert on raid entry</value>
+  </data>
+  <data name="GoonsAudioDescription" xml:space="preserve">
+    <value>Play one voice alert if the Goons were recently reported on this map. Excludes Icebreaker.</value>
+  </data>
   <data name="RestartTasksAudioReminder" xml:space="preserve">
     <value>Task restart reminder</value>
   </data>

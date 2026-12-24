@@ -89,6 +89,16 @@ namespace TarkovMonitor.Properties {
                 return ((byte[])(obj));
             }
         }
+
+        /// <summary>
+        ///   Looks up a localized resource of type System.Byte[].
+        /// </summary>
+        internal static byte[] goons_alert {
+            get {
+                object obj = ResourceManager.GetObject("goons_alert", resourceCulture);
+                return ((byte[])(obj));
+            }
+        }
         
         /// <summary>
         ///   Looks up a localized resource of type System.Byte[].

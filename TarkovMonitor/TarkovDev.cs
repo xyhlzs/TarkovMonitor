@@ -2,6 +2,7 @@ using Newtonsoft.Json.Linq;
 using Refit;
 using Newtonsoft.Json;
 using System.Collections.Concurrent;
+using System.Collections.Frozen;
 
 namespace TarkovMonitor
 {
@@ -80,7 +81,7 @@ namespace TarkovMonitor
             internal ApiDataSnapshot(
                 ProfileType profileType,
                 List<Task> tasks,
-                List<Map> maps,
+                MapsResponse mapData,
                 List<Item> items,
                 List<Trader> traders,
                 List<HideoutStation> stations,
@@ -89,7 +90,8 @@ namespace TarkovMonitor
             {
                 ProfileType = profileType;
                 Tasks = tasks;
-                Maps = maps;
+                Maps = mapData.maps.Values.ToList();
+                GoonsReports = GoonsAlert.ReadReports(mapData, DateTimeOffset.UtcNow);
                 Items = items;
                 Traders = traders;
                 Stations = stations;
@@ -100,6 +102,7 @@ namespace TarkovMonitor
             internal ProfileType ProfileType { get; }
             internal List<Task> Tasks { get; }
             internal List<Map> Maps { get; }
+            internal FrozenDictionary<string, DateTimeOffset> GoonsReports { get; }
             internal List<Item> Items { get; }
             internal List<Trader> Traders { get; }
             internal List<HideoutStation> Stations { get; }
@@ -133,7 +136,7 @@ namespace TarkovMonitor
 
         private static ApiDataSnapshot apiData = ApiDataSnapshot.Empty;
         private static Profile? lastLoadedProfile;
-        private static ApiDataSnapshot CurrentApiData => Volatile.Read(ref apiData);
+        internal static ApiDataSnapshot CurrentApiData => Volatile.Read(ref apiData);
 
         public static List<Task> Tasks => CurrentApiData.Tasks;
         public static List<Map> Maps => CurrentApiData.Maps;
@@ -388,9 +391,12 @@ namespace TarkovMonitor
 
         public async static Task<List<Map>> GetMaps(ProfileType profileType, CancellationToken cancellationToken = default)
         {
-            var response = await JsonApiRequest<MapsResponse>($"{profileType.ToApiString()}/maps", Properties.Settings.Default.language, cancellationToken);
+            var response = await GetMapsResponse(profileType, cancellationToken);
             return response.maps.Values.ToList();
         }
+
+        private static Task<MapsResponse> GetMapsResponse(ProfileType profileType, CancellationToken cancellationToken)
+            => JsonApiRequest<MapsResponse>($"{profileType.ToApiString()}/maps", Properties.Settings.Default.language, cancellationToken);
 
         public async static Task<List<Item>> GetItems()
         {
@@ -459,7 +465,7 @@ namespace TarkovMonitor
             }
 
             var tasksTask = GetTasks(profileType, cancellationToken);
-            var mapsTask = GetMaps(profileType, cancellationToken);
+            var mapsTask = GetMapsResponse(profileType, cancellationToken);
             var itemsTask = GetItemsData(profileType, cancellationToken);
             var tradersTask = GetTraders(profileType, cancellationToken);
             var hideoutTask = GetHideout(profileType, cancellationToken);
@@ -809,6 +815,8 @@ namespace TarkovMonitor
         public class MapsResponse
         {
             public Dictionary<string, Map> maps { get; set; } = new();
+            // A malformed optional report must not break the main maps request.
+            public JToken? goonReports { get; set; }
         }
 
         public class Map
@@ -821,9 +829,9 @@ namespace TarkovMonitor
             public List<BossSpawn> bosses { get; set; } = new();
             public bool HasGoons()
             {
-                List<string> goons = new() { "bossKnight", "followerBigPipe", "followerBirdEye" };
-                return bosses.Any(spawn => goons.Contains(spawn.mob)
-                    || (spawn.escorts?.Any(e => goons.Contains(e.mob)) == true));
+                static bool IsGoon(string? mob) => mob is "bossKnight" or "followerBigPipe" or "followerBirdEye";
+                return bosses?.Any(spawn => IsGoon(spawn?.mob)
+                    || spawn?.escorts?.Any(e => IsGoon(e?.mob)) == true) == true;
             }
         }
         public class BossEscort

@@ -403,6 +403,24 @@ namespace TarkovMonitor.Properties {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Play one voice alert if the Goons were recently reported on this map. Excludes Icebreaker.
+        /// </summary>
+        internal static string GoonsAudioDescription {
+            get {
+                return ResourceManager.GetString("GoonsAudioDescription", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to Goons alert on raid entry.
+        /// </summary>
+        internal static string GoonsAudioNotification {
+            get {
+                return ResourceManager.GetString("GoonsAudioNotification", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Messages.
         /// </summary>
         internal static string Messages {

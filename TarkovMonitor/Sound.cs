@@ -46,7 +46,7 @@ namespace TarkovMonitor
             }
             return customSounds[key];
         }
-        public static async Task Play(string key)
+        public static async Task Play(string key, Func<bool>? canStart = null)
         {
             await Task.Run(() => {
                 byte[]? resource = null;
@@ -64,6 +64,7 @@ namespace TarkovMonitor
                 using var waveOut = new WaveOut();
                 waveOut.DeviceNumber = Properties.Settings.Default.notificationsDevice;
                 waveOut.Init(reader);
+                if (canStart != null && !canStart()) return;
                 waveOut.Play();
                 while (waveOut.PlaybackState == PlaybackState.Playing)
                 {

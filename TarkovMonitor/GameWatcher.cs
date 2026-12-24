@@ -171,7 +171,12 @@ namespace TarkovMonitor
                 
             }
         }
-        private readonly Dictionary<string, RaidInfo> Raids = new();
+        private const string NetworkGameCreate = "application|TRACE-NetworkGameCreate profileStatus";
+        private readonly GoonsAlert.RaidHistory goonsHistory = new();
+        private readonly record struct RaidKey(string Account, string Profile, ProfileType Mode, bool Live, string Id);
+        private readonly Dictionary<RaidKey, RaidInfo> recentRaids = new();
+        private readonly Queue<RaidKey> raidOrder = new();
+
         private bool matchingStatusPublished;
         public string ScreenshotsPath
         {
@@ -689,6 +694,29 @@ namespace TarkovMonitor
             _ => ProfileType.Unknown,
         };
 
+        // Match, timer and stats consumers also need reentry handling for offline and manual logs.
+        private RaidInfo ResolveRaid(RaidInfo current, bool live)
+        {
+            var profile = CurrentProfile;
+            var key = new RaidKey(profile.AccountId, profile.Id, profile.Type, live, current.RaidId);
+            lock (recentRaids)
+            {
+                if (recentRaids.TryGetValue(key, out var previous))
+                {
+                    previous.Reconnected = true;
+                    return previous;
+                }
+
+                if (raidOrder.Count == 128)
+                {
+                    recentRaids.Remove(raidOrder.Dequeue());
+                }
+                recentRaids.Add(key, current);
+                raidOrder.Enqueue(key);
+                return current;
+            }
+        }
+
         internal void GameWatcher_NewLogData(object? sender, NewLogDataEventArgs e)
         {
             try
@@ -713,6 +741,7 @@ namespace TarkovMonitor
                 }
                 //var logPattern = @"(?<message>^\d{4}-\d{2}-\d{2}.+$)\s*(?<json>^{[\s\S]+?^})?";
                 //var logPattern = @"(?<date>^\d{4}-\d{2}-\d{2}) (?<time>\d{2}:\d{2}:\d{2}\.\d{3} [+-]\d{2}:\d{2})\|(?<logLevel>[^|]+)\|(?<logType>[^|]+)\|(?<message>.+$)\s*(?<json>^{[\s\S]+?^})?";
+                var applicationLog = sender is LogMonitor && e.Type == GameLogType.Application && !historicalReplay;
                 var logMessages = Regex.Matches(e.Data, logPattern, RegexOptions.Multiline);
 
 #if DEBUG                
@@ -801,6 +830,10 @@ namespace TarkovMonitor
                     }
                     if (e.InitialRead)
                     {
+                        if (applicationLog && eventLine.Contains(NetworkGameCreate))
+                        {
+                            goonsHistory.Observe(CurrentProfile, eventLine);
+                        }
                         continue;
                     }
                     var jsonString = "{}";
@@ -888,7 +921,7 @@ namespace TarkovMonitor
 						var queueTimeMatch = Regex.Match(eventLine, @"MatchingCompleted:[0-9.,]+ real:(?<queueTime>[0-9.,]+)");
 						raidInfo.QueueTime = float.Parse(queueTimeMatch.Groups["queueTime"].Value.Replace(",", "."), CultureInfo.InvariantCulture);
 					}
-                    if (eventLine.Contains("application|TRACE-NetworkGameCreate profileStatus"))
+                    if (eventLine.Contains(NetworkGameCreate))
                     {
                         // Immediately after matching is complete
                         // Sufficient information is available to raise the MatchFound event
@@ -897,14 +930,8 @@ namespace TarkovMonitor
                         raidInfo.Map = TarkovDev.Maps.Find(map => map.nameId == mapNameId);
                         raidInfo.Online = eventLine.Contains("RaidMode: Online");
                         raidInfo.RaidId = Regex.Match(eventLine, @"shortId: (?<raidId>[A-Z0-9]{6})").Groups["raidId"].Value;
-                        if (Raids.ContainsKey(raidInfo.RaidId)) {
-                            raidInfo = Raids[raidInfo.RaidId];
-                            raidInfo.Reconnected = true;
-                        }
-                        else
-                        {
-                            Raids.Add(raidInfo.RaidId, raidInfo);
-                        }
+                        var loadedRaid = raidInfo;
+                        raidInfo = ResolveRaid(raidInfo, applicationLog);
                         if (!raidInfo.Reconnected && raidInfo.Online && raidInfo.QueueTime > 0)
                         {
                             // Raise the MatchFound event only if we queued; not if we are re-loading back into a raid
@@ -915,7 +942,12 @@ namespace TarkovMonitor
                         {
                             MapLoading?.Invoke(this, new(raidInfo, CurrentProfile));
                         }
-                        MapLoaded?.Invoke(this, new(raidInfo, CurrentProfile));
+                        MapLoaded?.Invoke(this, new(raidInfo, CurrentProfile)
+                        {
+                            IsFirstLiveLoad = applicationLog && !ReadingPastLogs && goonsHistory.Observe(CurrentProfile, eventLine),
+                            LoadedRaid = loadedRaid,
+                            LoadTime = GoonsAlert.ReadLoadTime(logMessage)
+                        });
                     }
                     if (eventLine.Contains("application|GameStarting"))
                     {
@@ -1627,11 +1659,16 @@ namespace TarkovMonitor
 	}
     public class RaidInfoEventArgs : EventArgs
     {
+        // Legacy reconnect lookup can substitute an older raid. Use this load's map for Goons.
+        internal RaidInfo LoadedRaid { get; init; }
+        internal bool IsFirstLiveLoad { get; init; }
+        internal DateTimeOffset LoadTime { get; init; }
         public RaidInfo RaidInfo { get; set; }
         public Profile Profile { get; set; }
         public RaidInfoEventArgs(RaidInfo raidInfo, Profile profile)
         {
             RaidInfo = raidInfo;
+            LoadedRaid = raidInfo;
             Profile = profile.Snapshot();
         }
     }
